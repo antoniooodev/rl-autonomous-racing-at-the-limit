@@ -3,11 +3,11 @@
     python scripts/fetch_results.py
     python scripts/fetch_results.py --archive ten-tenths-results.tar.gz   # an archive already downloaded
 
-The archive (90 MB) holds what the figures, the animations and the web demo are made from, so that they can be rebuilt
+The archive (90 MB) holds what the figures, the animations and the video are made from, so that they can be rebuilt
 without training: the recorded laps (outputs/trajectories), the minimum-time laps (outputs/reference), the evaluations
 at the limit (outputs/evaluation/limit, balance_limit, edge), the training curves of the policies at the limit
 (outputs/logs), the steady-state analysis of the balance index (outputs/analysis) and the three policies of seed 12
-that the live demo runs (outputs/models). Its SHA-256 is checked before it is unpacked; existing files are replaced.
+that the video drives (outputs/models). Its SHA-256 is checked before it is unpacked; existing files are replaced.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-URL = "https://github.com/antoniooodev/ten-tenths/releases/download/results-v1/ten-tenths-results.tar.gz"
+URL = "https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit/releases/download/results-v1/ten-tenths-results.tar.gz"
 SHA256 = "19a87218a8354a91a923e9a5dfdb37cd5a570473c1834c4176ed236146c7ea57"
 
 
