@@ -4,7 +4,7 @@
     python scripts/figures/make_readme_figures.py --only gg_diagram
 
 Renders the figures of ``README_FIGURES`` without their titles (the README captions them) once per theme, each theme
-in its own process (thesis_plots reads TEN_TENTHS_THEME at import), and copies the PNG files to
+in its own process (thesis_plots reads FIGURES_THEME at import), and copies the PNG files to
 docs/figures/light/<name>.png and docs/figures/dark/<name>.png. The README shows the one that matches the reader's
 GitHub theme with a <picture> element.
 """
@@ -50,7 +50,7 @@ def main() -> None:
     script = Path(__file__).with_name("make_thesis_figures.py")
     for theme in args.themes:
         work = args.work / theme
-        env = {**os.environ, "TEN_TENTHS_THEME": theme}
+        env = {**os.environ, "FIGURES_THEME": theme}
         subprocess.run([sys.executable, str(script), "--no-titles", "--dpi", str(DPI), "--output", str(work),
                         "--only", *names], check=True, env=env)
         target = args.docs / theme

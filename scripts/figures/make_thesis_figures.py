@@ -3,7 +3,7 @@
     python scripts/figures/make_thesis_figures.py
     python scripts/figures/make_thesis_figures.py --only gg_diagram lap_profiles
     python scripts/figures/make_thesis_figures.py --no-titles --output outputs/figures/thesis_no_titles
-    TEN_TENTHS_THEME=dark python scripts/figures/make_thesis_figures.py --output outputs/figures/thesis_dark
+    FIGURES_THEME=dark python scripts/figures/make_thesis_figures.py --output outputs/figures/thesis_dark
 
 Reads the recorded laps (scripts/figures/record_laps.py), the evaluations of outputs/evaluation/limit and
 outputs/evaluation/balance_limit, the training curves of outputs/logs and the steady-state analysis of the balance

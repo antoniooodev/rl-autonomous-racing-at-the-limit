@@ -4,7 +4,7 @@ The laps are those of scripts/figures/record_laps.py (outputs/trajectories/). A 
 second lap is a flying lap, compared with the flying minimum-time lap of the same b.
 
 Theme. The colours are those of a light or a dark theme, chosen at import by the environment variable
-``TEN_TENTHS_THEME`` (``light``, the default, or ``dark``), so that every script that imports them draws in the same
+``FIGURES_THEME`` (``light``, the default, or ``dark``), so that every script that imports them draws in the same
 theme; ``scripts/figures/make_readme_figures.py`` renders both.
 
 Geometry. A Frenet point (s, e_y, e_psi) is drawn at C(s) + e_y n(s) with heading theta(s) + e_psi, where C is the
@@ -33,9 +33,9 @@ from contextual_bicycle_pacejka.model.track import RealTrack
 CATALUNYA = "data/tracks/catalunya/reference.npz"
 TRAJECTORIES = Path("outputs/trajectories")
 G = 9.81
-THEME = os.environ.get("TEN_TENTHS_THEME", "light")
+THEME = os.environ.get("FIGURES_THEME", "light")
 if THEME not in ("light", "dark"):
-    raise ValueError(f"TEN_TENTHS_THEME must be 'light' or 'dark', got {THEME!r}")
+    raise ValueError(f"FIGURES_THEME must be 'light' or 'dark', got {THEME!r}")
 DARK = THEME == "dark"
 
 # Surfaces and ink. The categorical, sequential and diverging colours are the validated default palette of the
