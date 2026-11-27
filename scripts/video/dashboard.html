@@ -1,0 +1,615 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, initial-scale=1">
+<title>Lap dashboard</title>
+<!--
+  The dashboard of the README video: one frame per call of window.renderFrame(t), t the time of the flying lap [s].
+  Served from the repository root by scripts/video/render_video.mjs, which captures the frames; open
+  http://localhost:<port>/scripts/video/dashboard.html?data=/outputs/video/<lap>.json&t=30 to look at one frame.
+-->
+<style>
+  @font-face { font-family: "Inter"; font-weight: 100 900; font-style: normal;
+    src: url("node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2") format("woff2"); }
+  :root {
+    --bg: #f1f1eb; --card: #f9f9f5; --panel: #1c3236; --panel-line: #2f4a4e; --ink: #17262a; --muted: #5d6b6c;
+    --faint: #c9d3ce; --teal: #24897a; --front: #5ccab1; --rear: #f0a04b; --ghost: #17262a;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+  body { font-family: "Inter", -apple-system, sans-serif; color: var(--ink); font-feature-settings: "tnum" 1, "cv11" 1;
+         -webkit-font-smoothing: antialiased; position: relative; }
+  .abs { position: absolute; }
+  .panel { position: absolute; background: var(--panel); border-radius: 3px; overflow: hidden; }
+  .card { position: absolute; background: var(--card); border-radius: 3px; }
+  h2 { font-size: 27px; font-weight: 600; letter-spacing: -0.01em; color: var(--ink); white-space: nowrap; }
+  .panel h2 { position: absolute; left: 18px; top: 13px; color: #f3f6f4; z-index: 2; }
+  .panel .sub { position: absolute; left: 18px; top: 49px; font-size: 15px; color: #9fb4b0; z-index: 2; }
+  canvas { position: absolute; left: 0; top: 0; }
+  .label { font-size: 18px; color: var(--muted); }
+  .value { font-size: 31px; font-weight: 600; letter-spacing: -0.01em; }
+  .unit { font-size: 19px; font-weight: 500; color: var(--muted); margin-left: 8px; }
+  .chip { position: absolute; z-index: 3; font-size: 15px; font-weight: 500; color: #f3f6f4;
+          background: rgba(23, 38, 42, 0.72); padding: 5px 10px; border-radius: 3px; }
+  .rule { position: absolute; left: 32px; right: 32px; top: 748px; height: 1px; background: #d6dcd6; }
+  /* tyre card */
+  .tyre { position: absolute; width: 272px; }
+  .tyre .name { font-size: 21px; font-weight: 600; }
+  .tyre .side { position: absolute; right: 0; top: 4px; font-size: 16px; color: var(--teal); }
+  .tyre .rows { position: absolute; left: 0; top: 178px; width: 272px; }
+  .tyre .row { display: flex; justify-content: space-between; align-items: baseline; height: 29px; }
+  .tyre .row .k { font-size: 17px; color: var(--muted); }
+  .tyre .row .v { font-size: 23px; font-weight: 600; }
+  .legend { position: absolute; font-size: 16px; color: var(--muted); }
+</style>
+<script type="importmap">{ "imports": { "three": "./node_modules/three/build/three.module.js" } }</script>
+</head>
+<body>
+  <!-- row 1: chase camera and line view | axle panels | tyre card -->
+  <div class="panel" id="chase-box" style="left:32px; top:26px; width:618px; height:345px">
+    <div class="chip" style="left:14px; top:12px">Chase camera · cars to scale · real time · white ghost: minimum-time lap</div>
+    <div class="chip" id="chase-tag" style="left:14px; bottom:12px; top:auto"></div>
+  </div>
+  <div class="panel" id="line-box" style="left:32px; top:387px; width:618px; height:345px">
+    <canvas id="line" width="618" height="345" style="z-index:2"></canvas>
+    <div class="chip" style="left:14px; top:12px">Overhead camera · the car on its own path</div>
+  </div>
+
+  <div class="panel" style="left:668px; top:26px; width:618px; height:345px">
+    <h2>Front axle</h2><div class="sub" id="front-sub"></div>
+    <canvas id="front" width="618" height="345"></canvas>
+  </div>
+  <div class="panel" style="left:668px; top:387px; width:618px; height:345px">
+    <h2>Rear axle</h2><div class="sub" id="rear-sub"></div>
+    <canvas id="rear" width="618" height="345"></canvas>
+  </div>
+
+  <div class="abs" style="left:1306px; top:22px"><h2>Tyre Loads and Forces</h2></div>
+  <div class="card" style="left:1306px; top:76px; width:582px; height:656px">
+    <div class="tyre" id="tyre-front" style="left:16px; top:14px"></div>
+    <div class="tyre" id="tyre-rear" style="left:298px; top:14px"></div>
+    <div class="abs" style="left:16px; top:316px; width:550px; height:1px; background:#e1e5df"></div>
+    <div class="tyre" id="tyre-load" style="left:16px; top:334px; width:550px"></div>
+    <canvas id="legend" width="582" height="60" style="top:590px"></canvas>
+  </div>
+
+  <div class="rule"></div>
+
+  <!-- row 2: observation | g-g | actions | lap -->
+  <div class="abs" style="left:32px; top:768px"><h2>Observation</h2></div>
+  <div class="panel" style="left:32px; top:812px; width:418px; height:240px"><canvas id="obs" width="418" height="240"></canvas></div>
+
+  <div class="abs" style="left:476px; top:768px"><h2>Traction Circle</h2></div>
+  <div class="panel" style="left:476px; top:812px; width:250px; height:240px"><canvas id="gg" width="250" height="240"></canvas></div>
+  <div class="abs" style="left:744px; top:806px; width:250px">
+    <div class="label">Lateral acceleration</div><div class="value" id="lat"></div>
+    <div class="label" style="margin-top:12px">Longitudinal acceleration</div><div class="value" id="lon"></div>
+    <div class="label" style="margin-top:12px">Sideslip angle</div><div class="value" id="beta"></div>
+  </div>
+
+  <div class="abs" style="left:1010px; top:768px"><h2>Policy Actions</h2></div>
+  <canvas id="actions" width="470" height="250" style="left:1010px; top:806px"></canvas>
+
+  <div class="abs" style="left:1520px; top:768px"><h2>Lap</h2></div>
+  <div class="abs" style="left:1520px; top:806px; width:368px">
+    <div style="display:flex; justify-content:space-between">
+      <div><div class="label">Road speed</div><div class="value"><span id="speed"></span><span class="unit">km/h</span></div></div>
+      <div style="width:170px"><div class="label">Lap time</div><div class="value" id="laptime"></div></div>
+    </div>
+    <div style="display:flex; justify-content:space-between; margin-top:12px">
+      <div><div class="label">Gap to minimum-time lap</div><div class="value"><span id="gap"></span><span class="unit">s</span></div></div>
+    </div>
+    <canvas id="gaptrace" width="368" height="66" style="position:relative; margin-top:6px"></canvas>
+    <div class="label" id="distance" style="margin-top:2px; font-size:16px; white-space:nowrap"></div>
+  </div>
+
+<script type="module">
+import * as THREE from "three";
+
+const C = { bg: "#f1f1eb", card: "#f9f9f5", panel: "#1c3236", line: "#2f4a4e", grid: "#3a5559", ink: "#17262a",
+  muted: "#5d6b6c", faint: "#c9d3ce", teal: "#24897a", front: "#5ccab1", rear: "#f0a04b", hot: "#e8663a",
+  text: "#f3f6f4", textDim: "#9fb4b0" };
+const HEAT = ["#1f4f5a", "#24897a", "#8ccc9c", "#ecd77a", "#ee8b3f", "#d9482b"];  // grip used 0 -> 1.1
+const G = 9.81, CAR_L = 4.456, CAR_W = 1.801;
+
+const params = new URLSearchParams(location.search);
+const D = await (await fetch(params.get("data") ?? "/outputs/video/nominal_limit_s12_b+0.00.json")).json();
+const S = D.steps, DEC = D.decisions, REF = D.reference, TR = D.track, M = D.meta;
+const LABELS = { nominal_limit: "Nominal", nominal_limit_cont: "Nominal (continued)",
+  randomised_limit_w1: "Randomised W1", oracle_limit_w1: "Oracle W1" };
+document.getElementById("chase-tag").textContent =
+  `${LABELS[M.tag] ?? M.tag} policy · seed ${M.seed} · b = ${M.b.toFixed(2)}`;
+
+// ---------- sampling ----------
+function lerpIndex(ts, t) {  // fractional index of t in the increasing array ts
+  let lo = 0, hi = ts.length - 1;
+  if (t <= ts[0]) return 0;
+  if (t >= ts[hi]) return hi;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (ts[mid] <= t) lo = mid; else hi = mid; }
+  return lo + (t - ts[lo]) / (ts[hi] - ts[lo]);
+}
+const at = (arr, f) => { const i = Math.floor(f), w = f - i; return i + 1 < arr.length ? arr[i] * (1 - w) + arr[i + 1] * w : arr[i]; };
+const angleAt = (arr, f) => at(arr, f);  // headings are continuous across the lap
+function step(t) {
+  const f = lerpIndex(S.t, t), o = {};
+  for (const k in S) o[k] = at(S[k], f);
+  o.f = f;
+  return o;
+}
+function decision(t) {  // actions hold between decisions
+  const i = Math.max(0, Math.min(DEC.t.length - 1, Math.floor(lerpIndex(DEC.t, t))));
+  const o = {}; for (const k in DEC) o[k] = DEC[k][i]; return o;
+}
+function ghost(t) {
+  const f = lerpIndex(REF.t, t);
+  return { x: at(REF.x, f), y: at(REF.y, f), psi: angleAt(REF.psi, f), vx: at(REF.vx, f), s: at(REF.s, f) };
+}
+const refTimeAt = s => at(REF.t_grid, lerpIndex(REF.s_grid, s));
+const trackAt = s => {  // centreline point and tangent heading at arc length s (wrapped)
+  const L = M.length; s = ((s % L) + L) % L;
+  const f = lerpIndex(TR.s, s);
+  return { x: at(TR.x, f), y: at(TR.y, f), psi: at(TR.psi, f) };
+};
+
+// ---------- 2D helpers ----------
+function ctx2d(id) {
+  const c = document.getElementById(id), r = 2;
+  if (!c.dataset.scaled) { c.style.width = c.width + "px"; c.style.height = c.height + "px";
+    c.width *= r; c.height *= r; c.dataset.scaled = 1; }
+  const g = c.getContext("2d"); g.setTransform(r, 0, 0, r, 0, 0);
+  g.clearRect(0, 0, c.width, c.height); g.lineJoin = "round"; g.lineCap = "round";
+  return [g, c.width / r, c.height / r];
+}
+const font = (size, weight = 500) => `${weight} ${size}px Inter, -apple-system, sans-serif`;
+function heat(u) {  // colour of grip used u in [0, 1.1]
+  const x = Math.max(0, Math.min(0.9999, u / 1.1)) * (HEAT.length - 1), i = Math.floor(x), w = x - i;
+  const a = new THREE.Color(HEAT[i]), b = new THREE.Color(HEAT[i + 1]);
+  return "#" + a.lerp(b, w).getHexString();
+}
+function text(g, str, x, y, { size = 14, weight = 500, color = C.textDim, align = "left", base = "alphabetic" } = {}) {
+  g.font = font(size, weight); g.fillStyle = color; g.textAlign = align; g.textBaseline = base; g.fillText(str, x, y);
+}
+const fmt = (v, d = 2) => (v >= 0 ? "+" : "−") + Math.abs(v).toFixed(d);
+const pacejka = (a, { B, C: Cc, E }) => { const ba = B * a; return Math.sin(Cc * Math.atan(ba - E * (ba - Math.atan(ba)))); };
+
+// ---------- 3D chase view ----------
+const chaseBox = document.getElementById("chase-box");
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(2);
+renderer.setSize(618, 345);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+chaseBox.appendChild(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color("#dfe7e3");
+scene.fog = new THREE.Fog("#dfe7e3", 120, 520);
+const camera = new THREE.PerspectiveCamera(50, 618 / 345, 0.1, 1500);
+scene.add(new THREE.HemisphereLight("#f4f7f4", "#6f7f6a", 1.5));
+const sun = new THREE.DirectionalLight("#fff7ea", 2.4);
+sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 80 });
+scene.add(sun, sun.target);
+
+const W = (x, y) => new THREE.Vector3(x, 0, -y);  // world (x, y) -> three (x, -z), y up
+const N = TR.s.length;
+const edge = (i, off) => { const n = [-Math.sin(TR.psi[i]), Math.cos(TR.psi[i])]; return [TR.x[i] + off * n[0], TR.y[i] + off * n[1]]; };
+function ribbon(inner, outer, colorOf, height) {  // closed strip between two offset functions of the index
+  const pos = [], col = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const k = i % N, a = inner(k), b = outer(k), c = new THREE.Color(colorOf(k));
+    pos.push(a[0], height, -a[1], b[0], height, -b[1]);
+    col.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    if (i < N) idx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute("color", new THREE.Float32BufferAttribute(col, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  const mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, side: THREE.DoubleSide }));
+  mesh.receiveShadow = true;
+  return mesh;
+}
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), new THREE.MeshStandardMaterial({ color: "#a9b89c", roughness: 1 }));
+ground.rotation.x = -Math.PI / 2; ground.position.y = -0.02; ground.receiveShadow = true;
+scene.add(ground);
+const corner = k => Math.abs(TR.kappa[k]) > 1 / 220;
+scene.add(ribbon(k => edge(k, TR.w_left[k] + 9), k => edge(k, -TR.w_right[k] - 9), () => "#c9c6b8", 0.0));  // run-off
+scene.add(ribbon(k => edge(k, TR.w_left[k]), k => edge(k, -TR.w_right[k]), k => (k % 2 ? "#4b4f52" : "#4d5154"), 0.012));
+scene.add(ribbon(k => edge(k, TR.w_left[k] - 0.35), k => edge(k, TR.w_left[k] - 0.55), () => "#eeeeea", 0.02));
+scene.add(ribbon(k => edge(k, -TR.w_right[k] + 0.35), k => edge(k, -TR.w_right[k] + 0.55), () => "#eeeeea", 0.02));
+const kerb = k => corner(k) ? (Math.floor(k / 2) % 2 ? "#d8453a" : "#f2f2ee") : "#c9c6b8";
+scene.add(ribbon(k => edge(k, TR.w_left[k] + 1.3), k => edge(k, TR.w_left[k]), kerb, 0.016));
+scene.add(ribbon(k => edge(k, -TR.w_right[k]), k => edge(k, -TR.w_right[k] - 1.3), kerb, 0.016));
+// start-finish line
+{ const p = edge(0, 0), q = new THREE.Mesh(new THREE.PlaneGeometry(1.2, TR.w_left[0] + TR.w_right[0]),
+    new THREE.MeshStandardMaterial({ color: "#f5f5f0" }));
+  q.rotation.x = -Math.PI / 2; q.rotation.z = TR.psi[0]; q.position.set(p[0], 0.025, -p[1]); scene.add(q); }
+
+// trees: instanced cones and trunks away from every part of the track
+{
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const cell = 20, grid = new Map(), key = (x, y) => `${Math.floor(x / cell)},${Math.floor(y / cell)}`;
+  for (let i = 0; i < N; i++) { const k = key(TR.x[i], TR.y[i]); (grid.get(k) ?? grid.set(k, []).get(k)).push(i); }
+  const clear = (x, y, margin) => {
+    const cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+    for (let dx = -3; dx <= 3; dx++) for (let dy = -3; dy <= 3; dy++)
+      for (const i of grid.get(`${cx + dx},${cy + dy}`) ?? [])
+        if (Math.hypot(TR.x[i] - x, TR.y[i] - y) < Math.max(TR.w_left[i], TR.w_right[i]) + margin) return false;
+    return true;
+  };
+  const spots = [];
+  for (let n = 0; n < 9000 && spots.length < 2600; n++) {
+    const i = Math.floor(rnd() * N), side = rnd() < 0.5 ? 1 : -1, off = side * (TR.w_left[i] + 16 + rnd() * 70);
+    const [x, y] = edge(i, off);
+    if (clear(x, y, 15)) spots.push([x, y, 0.7 + rnd() * 0.8, rnd()]);
+  }
+  const crown = new THREE.InstancedMesh(new THREE.ConeGeometry(2.4, 7, 7), new THREE.MeshStandardMaterial({ color: "#5f7d5a", roughness: 1, flatShading: true }), spots.length);
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.3, 2, 5), new THREE.MeshStandardMaterial({ color: "#6b5a48" }), spots.length);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), tint = new THREE.Color();
+  spots.forEach(([x, y, sc, hue], i) => {
+    m.compose(new THREE.Vector3(x, 1.8 * sc + 3.5 * sc, -y), q, new THREE.Vector3(sc, sc, sc)); crown.setMatrixAt(i, m);
+    crown.setColorAt(i, tint.set(hue < 0.5 ? "#5f7d5a" : hue < 0.8 ? "#6f8c62" : "#4f6b52"));
+    m.compose(new THREE.Vector3(x, sc, -y), q, new THREE.Vector3(sc, sc, sc)); trunk.setMatrixAt(i, m);
+  });
+  crown.castShadow = true; scene.add(crown, trunk);
+}
+
+function carModel(ghostCar) {
+  // a GT4-sized coupe (4.46 x 1.80 x 1.27 m): body, a narrower greenhouse, wing and four wheels; +x forward
+  const group = new THREE.Group();
+  const paint = ghostCar
+    ? new THREE.MeshBasicMaterial({ color: "#ffffff", transparent: true, opacity: 0.3, depthWrite: false })
+    : new THREE.MeshPhysicalMaterial({ color: "#1f8a7a", metalness: 0.45, roughness: 0.32, clearcoat: 0.8, clearcoatRoughness: 0.15 });
+  const glass = ghostCar ? paint : new THREE.MeshStandardMaterial({ color: "#101820", metalness: 0.6, roughness: 0.12 });
+  const trim = ghostCar ? paint : new THREE.MeshStandardMaterial({ color: "#15191b", roughness: 0.6 });
+  const light = ghostCar ? paint : new THREE.MeshBasicMaterial({ color: "#d94a3a" });
+  const extrude = (pts, depth, mat, bevel = 0.07) => {
+    const shape = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+    const geo = new THREE.ExtrudeGeometry(shape, { depth: depth - 2 * bevel, bevelEnabled: true, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 4, curveSegments: 8 });
+    geo.translate(0, 0, -(depth - 2 * bevel) / 2);
+    const mesh = new THREE.Mesh(geo, mat); mesh.castShadow = !ghostCar; return mesh;
+  };
+  // lower body up to the beltline, with wheel arches cut as notches in the sill
+  const body = [[-2.2, 0.3], [-1.85, 0.3], [-1.75, 0.5], [-1.05, 0.5], [-0.95, 0.3], [0.85, 0.3], [0.95, 0.5],
+    [1.55, 0.5], [1.65, 0.3], [2.12, 0.27], [2.24, 0.42], [2.2, 0.6], [1.4, 0.74], [0.6, 0.82], [-1.2, 0.86],
+    [-2.0, 0.9], [-2.24, 0.86], [-2.26, 0.5]];
+  group.add(extrude(body, CAR_W, paint, 0.1));
+  const cabin = [[0.62, 0.8], [0.05, 1.2], [-0.7, 1.25], [-1.55, 0.92], [-1.25, 0.84]];
+  group.add(extrude(cabin, 1.36, glass, 0.06));
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.04, 1.2), paint); roof.position.set(-0.33, 1.27, 0); group.add(roof);
+  const wing = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 1.76), trim); wing.position.set(-2.04, 1.2, 0); group.add(wing);
+  for (const z of [-0.45, 0.45]) { const post = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.3, 0.04), trim); post.position.set(-2.0, 1.03, z); group.add(post); }
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 1.7), trim); splitter.position.set(2.18, 0.24, 0); group.add(splitter);
+  const tail = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.07, 1.5), light); tail.position.set(-2.33, 0.76, 0); group.add(tail);
+  const wheels = [];
+  for (const [x, z, front] of [[M.lf, 0.8, true], [M.lf, -0.8, true], [-M.lr, 0.8, false], [-M.lr, -0.8, false]]) {
+    const hub = new THREE.Group(); hub.position.set(x, 0.33, z);
+    const tyre = new THREE.Mesh(new THREE.CylinderGeometry(0.33, 0.33, 0.27, 28), ghostCar ? paint : new THREE.MeshStandardMaterial({ color: "#1c1d1e", roughness: 0.85 }));
+    tyre.rotation.x = Math.PI / 2; tyre.castShadow = !ghostCar; hub.add(tyre);
+    if (!ghostCar) {
+      const rim = new THREE.Group(), rimMat = new THREE.MeshStandardMaterial({ color: "#b9c1c3", metalness: 0.85, roughness: 0.25 });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.23, 0.28, 24), new THREE.MeshStandardMaterial({ color: "#2a2e30", metalness: 0.5, roughness: 0.4 }));
+      disc.rotation.x = Math.PI / 2; rim.add(disc);
+      for (let k = 0; k < 5; k++) { const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.05, 0.285), rimMat); spoke.rotation.z = k * Math.PI / 5; rim.add(spoke); }
+      hub.add(rim); hub.userData.rim = rim;
+    }
+    hub.userData.front = front; group.add(hub); wheels.push(hub);
+  }
+  group.userData.wheels = wheels;
+  return group;
+}
+const car = carModel(false), ghostCar = carModel(true);
+scene.add(car, ghostCar);
+
+// the car's own path over the last seconds, painted on the asphalt; drawn only by the overhead camera (layer 1)
+const TRAIL_S = 5, TRAIL_W = 0.7;
+const trailGeo = new THREE.BufferGeometry();
+const trailMax = Math.ceil(TRAIL_S / M.dt) + 4;
+trailGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(trailMax * 2 * 3), 3));
+trailGeo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(trailMax * 2 * 4), 4));
+const trailIdx = []; for (let i = 0; i < trailMax - 1; i++) trailIdx.push(2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 1, 2 * i + 3, 2 * i + 2);
+trailGeo.setIndex(trailIdx);
+const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+trail.frustumCulled = false; trail.renderOrder = 5; trail.layers.set(1); scene.add(trail);
+const TEAL = new THREE.Color("#2fd1b4");
+function updateTrail(t, p) {
+  const f0 = Math.max(0, Math.floor(lerpIndex(S.t, t - TRAIL_S))), f1 = Math.floor(p.f);
+  const pos = trailGeo.attributes.position.array, col = trailGeo.attributes.color.array;
+  const pts = []; for (let i = f0; i <= f1; i++) pts.push([S.x[i], S.y[i]]); pts.push([p.x, p.y]);
+  const n = Math.min(pts.length, trailMax);
+  for (let k = 0; k < trailMax; k++) {
+    const i = Math.min(k, n - 1), a = pts[Math.max(i - 1, 0)], b = pts[Math.min(i + 1, n - 1)];
+    const dx = b[0] - a[0], dy = b[1] - a[1], len = Math.hypot(dx, dy) || 1, nx = -dy / len, ny = dx / len;
+    const [x, y] = pts[i], alpha = k < n ? 0.85 * (i / Math.max(n - 1, 1)) ** 1.5 : 0;
+    pos.set([x + nx * TRAIL_W / 2, 0.04, -(y + ny * TRAIL_W / 2), x - nx * TRAIL_W / 2, 0.04, -(y - ny * TRAIL_W / 2)], 6 * k);
+    col.set([TEAL.r, TEAL.g, TEAL.b, alpha, TEAL.r, TEAL.g, TEAL.b, alpha], 8 * k);
+  }
+  trailGeo.attributes.position.needsUpdate = true; trailGeo.attributes.color.needsUpdate = true;
+}
+
+function smoothedHeading(t, window_ = 0.45) {  // mean heading of the car over the last window_ seconds
+  let acc = 0;
+  for (let k = 0; k <= 9; k++) acc += step(t - window_ * k / 9).psi;
+  return acc / 10;
+}
+function placeCars(t, p) {
+  car.position.set(p.x, 0, -p.y); car.rotation.y = p.psi;
+  const roll = p.s / 0.33;
+  for (const w of car.userData.wheels) { w.rotation.y = w.userData.front ? p.delta : 0; if (w.userData.rim) w.userData.rim.rotation.z = -roll; }
+  const g = ghost(t);
+  ghostCar.position.set(g.x, 0.005, -g.y); ghostCar.rotation.y = g.psi;
+  sun.position.set(p.x + 30, 45, -p.y + 20); sun.target.position.set(p.x, 0, -p.y); sun.target.updateMatrixWorld();
+}
+function drawChase(t, p) {  // camera behind the car, along its smoothed heading
+  const h = smoothedHeading(t), back = 8.2, up = 2.55;
+  camera.position.set(p.x - back * Math.cos(h), up, -(p.y - back * Math.sin(h)));
+  camera.lookAt(p.x + 11 * Math.cos(h), 0.9, -(p.y + 11 * Math.sin(h)));
+  renderer.render(scene, camera);
+}
+
+// ---------- overhead camera: the car on its own path, against the ghost of the minimum-time lap ----------
+const lineBox = document.getElementById("line-box");
+const overRenderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+overRenderer.setPixelRatio(2); overRenderer.setSize(618, 345);
+overRenderer.outputColorSpace = THREE.SRGBColorSpace; overRenderer.toneMapping = THREE.ACESFilmicToneMapping;
+overRenderer.toneMappingExposure = 1.05; overRenderer.shadowMap.enabled = true; overRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+lineBox.insertBefore(overRenderer.domElement, lineBox.firstChild);
+const overCamera = new THREE.PerspectiveCamera(40, 618 / 345, 1, 2000);
+overCamera.layers.enable(1);
+let minx = Infinity, maxx = -Infinity, miny = Infinity, maxy = -Infinity;
+for (let i = 0; i < N; i++) { minx = Math.min(minx, TR.x[i]); maxx = Math.max(maxx, TR.x[i]); miny = Math.min(miny, TR.y[i]); maxy = Math.max(maxy, TR.y[i]); }
+function drawOverhead(t, p) {
+  updateTrail(t, p);
+  const h = smoothedHeading(t, 1.2), back = 24, up = 44, ahead = 4;
+  overCamera.position.set(p.x - back * Math.cos(h), up, -(p.y - back * Math.sin(h)));
+  overCamera.lookAt(p.x + ahead * Math.cos(h), 0, -(p.y + ahead * Math.sin(h)));
+  overRenderer.render(scene, overCamera);
+  // overlay: legend and minimap
+  const [g, w, hh] = ctx2d("line");
+  g.fillStyle = "rgba(23, 38, 42, 0.72)"; g.beginPath(); g.roundRect(14, hh - 66, 262, 52, 3); g.fill();
+  g.fillStyle = "#2fd1b4"; g.fillRect(26, hh - 50, 24, 5);
+  text(g, `path of the policy, last ${TRAIL_S} s`, 60, hh - 43, { size: 14, color: C.text });
+  g.fillStyle = "rgba(255,255,255,0.55)"; g.strokeStyle = "#ffffff"; g.lineWidth = 1;
+  g.beginPath(); g.roundRect(26, hh - 33, 24, 10, 2); g.fill(); g.stroke();
+  text(g, "ghost: minimum-time lap", 60, hh - 24, { size: 14, color: C.text });
+  const mm = { x: w - 148, y: 12, w: 134, h: 108 };
+  g.fillStyle = "rgba(23, 38, 42, 0.72)"; g.beginPath(); g.roundRect(mm.x, mm.y, mm.w, mm.h, 3); g.fill();
+  const sc = Math.min((mm.w - 20) / (maxx - minx), (mm.h - 20) / (maxy - miny));
+  const ox = mm.x + (mm.w - (maxx - minx) * sc) / 2, oy = mm.y + mm.h - (mm.h - (maxy - miny) * sc) / 2;
+  const mp = (x, y) => [ox + (x - minx) * sc, oy - (y - miny) * sc];
+  g.strokeStyle = "#8fb0aa"; g.lineWidth = 2.2; g.beginPath();
+  for (let i = 0; i <= N; i += 3) { const [X, Y] = mp(TR.x[i % N], TR.y[i % N]); i ? g.lineTo(X, Y) : g.moveTo(X, Y); } g.closePath(); g.stroke();
+  const gh = ghost(t), [gx, gy] = mp(gh.x, gh.y);
+  g.fillStyle = "#ffffff"; g.beginPath(); g.arc(gx, gy, 3.5, 0, 7); g.fill();
+  const [px, py] = mp(p.x, p.y); g.fillStyle = "#2fd1b4"; g.beginPath(); g.arc(px, py, 5, 0, 7); g.fill();
+}
+
+// ---------- axle panels ----------
+function drawAxle(id, t, p, axle) {
+  const [g, w, h] = ctx2d(id);
+  const key = axle === "front" ? "f" : "r", col = axle === "front" ? C.front : C.rear, tyre = D.tyres[axle];
+  const alpha = p["alpha_" + key], fy = p["fy_" + key], fx = p["fx_" + key], fz = p["fz_" + key], cap = p["cap_" + key];
+  // Pacejka curve, scaled by the current lateral capacity D
+  const box = { x: 52, y: 96, w: 330, h: 200 }, AMAX = 0.3, FMAX = 11000;
+  const X = a => box.x + (a / AMAX + 1) / 2 * box.w, Y = f => box.y + box.h / 2 - f / FMAX * box.h / 2;
+  g.fillStyle = "rgba(240, 160, 75, 0.10)";
+  g.fillRect(box.x, box.y, X(-tyre.alpha_sat) - box.x, box.h); g.fillRect(X(tyre.alpha_sat), box.y, box.x + box.w - X(tyre.alpha_sat), box.h);
+  g.strokeStyle = C.grid; g.lineWidth = 1;
+  for (const f of [-10000, -5000, 5000, 10000]) { g.beginPath(); g.moveTo(box.x, Y(f)); g.lineTo(box.x + box.w, Y(f)); g.stroke(); }
+  g.strokeStyle = "#56777a"; g.beginPath(); g.moveTo(box.x, Y(0)); g.lineTo(box.x + box.w, Y(0)); g.moveTo(X(0), box.y); g.lineTo(X(0), box.y + box.h); g.stroke();
+  g.setLineDash([4, 4]); g.strokeStyle = "#7d6a4f";
+  for (const a of [-tyre.alpha_sat, tyre.alpha_sat]) { g.beginPath(); g.moveTo(X(a), box.y); g.lineTo(X(a), box.y + box.h); g.stroke(); }
+  g.setLineDash([]);
+  for (const f of [-10, -5, 0, 5, 10]) text(g, `${f}`, box.x - 8, Y(f * 1000) + 4, { size: 12, align: "right" });
+  for (const a of [-15, -10, -5, 0, 5, 10, 15]) text(g, `${a}°`, X(a * Math.PI / 180), box.y + box.h + 17, { size: 12, align: "center" });
+  text(g, "Fy [kN]", box.x + box.w - 4, box.y + 14, { size: 12, align: "right" });
+  text(g, "slip angle α", box.x + box.w / 2, box.y + box.h + 36, { size: 12, align: "center" });
+  text(g, "beyond peak", box.x + 4, box.y + 14, { size: 12, color: "#c98b4e" });
+  // static curve (thin) and current curve
+  const curve = (D_, style, width) => { g.strokeStyle = style; g.lineWidth = width; g.beginPath();
+    for (let k = 0; k <= 160; k++) { const a = -AMAX + 2 * AMAX * k / 160; const yy = Y(D_ * pacejka(a, tyre)); k ? g.lineTo(X(a), yy) : g.moveTo(X(a), yy); } g.stroke(); };
+  const fzStatic = M.mass * G * (axle === "front" ? M.lr : M.lf) / (M.lf + M.lr);
+  curve(fzStatic, "#46666a", 1.2);
+  curve(cap, col, 2.4);
+  // trail and operating point
+  const f0 = Math.max(0, Math.floor(lerpIndex(S.t, t - 1.2)));
+  for (let i = f0; i < p.f; i += 2) { g.fillStyle = col; g.globalAlpha = 0.12 + 0.5 * (i - f0) / Math.max(p.f - f0, 1);
+    g.beginPath(); g.arc(X(S["alpha_" + key][i]), Y(S["fy_" + key][i]), 2.2, 0, 7); g.fill(); }
+  g.globalAlpha = 1;
+  g.fillStyle = "#ffffff"; g.beginPath(); g.arc(X(alpha), Y(fy), 6.5, 0, 7); g.fill();
+  g.fillStyle = col; g.beginPath(); g.arc(X(alpha), Y(fy), 4.5, 0, 7); g.fill();
+  // friction circle of the axle: (Fx, Fy) inside mu Fz
+  const cc = { x: 506, y: 196, r: 82 }, R = 11000;
+  g.strokeStyle = C.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(cc.x - cc.r, cc.y); g.lineTo(cc.x + cc.r, cc.y); g.moveTo(cc.x, cc.y - cc.r); g.lineTo(cc.x, cc.y + cc.r); g.stroke();
+  g.setLineDash([4, 4]); g.strokeStyle = "#56777a"; g.beginPath(); g.arc(cc.x, cc.y, cc.r * fzStatic / R, 0, 7); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = col; g.lineWidth = 2.2; g.beginPath(); g.arc(cc.x, cc.y, cc.r * fz / R, 0, 7); g.stroke();
+  const u = Math.hypot(fx, fy) / fz;
+  g.strokeStyle = heat(u); g.lineWidth = 3; g.beginPath(); g.moveTo(cc.x, cc.y); g.lineTo(cc.x + fy / R * cc.r, cc.y - fx / R * cc.r); g.stroke();
+  g.fillStyle = heat(u); g.beginPath(); g.arc(cc.x + fy / R * cc.r, cc.y - fx / R * cc.r, 5, 0, 7); g.fill();
+  text(g, "Friction circle", cc.x, 92, { size: 14, color: C.text, weight: 600, align: "center" });
+  text(g, "μFz", cc.x + cc.r * 0.72, cc.y - cc.r * 0.78, { size: 12, color: col });
+  text(g, "Fx", cc.x + 5, cc.y - cc.r - 4, { size: 12 }); text(g, "Fy", cc.x + cc.r + 4, cc.y + 4, { size: 12 });
+  text(g, `grip used ${(100 * u).toFixed(0)} %`, cc.x, cc.y + cc.r + 30, { size: 15, color: C.text, align: "center", weight: 600 });
+  document.getElementById(axle + "-sub").textContent =
+    `Pacejka: B ${tyre.B.toFixed(2)} · C ${tyre.C.toFixed(2)} · E ${tyre.E.toFixed(2)} · peak at ${(tyre.alpha_sat * 180 / Math.PI).toFixed(1)}°`;
+}
+
+// ---------- tyre card ----------
+function tyreBlock(id, name, side, p, key) {
+  const el = document.getElementById(id), fz = p["fz_" + key], fy = p["fy_" + key], fx = p["fx_" + key];
+  const alpha = p["alpha_" + key], peak = D.tyres[key === "f" ? "front" : "rear"].alpha_sat, u = Math.hypot(fx, fy) / fz;
+  if (!el.dataset.built) {
+    el.innerHTML = `<div class="name">${name}</div><div class="side"></div><canvas width="272" height="140" style="top:34px"></canvas>
+      <div class="rows">${["Normal load", "Lateral force", "Longitudinal force", "Slip / peak slip"].map(k => `<div class="row"><span class="k">${k}</span><span class="v"></span></div>`).join("")}</div>`;
+    el.dataset.built = 1;
+  }
+  el.querySelector(".side").textContent = side;
+  const v = el.querySelectorAll(".v");
+  v[0].textContent = `${(fz / 1000).toFixed(2)} kN`; v[1].textContent = `${fmt(fy / 1000)} kN`;
+  v[2].textContent = `${fmt(fx / 1000)} kN`; v[3].textContent = `${(100 * Math.abs(alpha) / peak).toFixed(0)} %`;
+  // contact patch: area grows with the load, colour is the grip used, the centre of the gradient leans with the force
+  const c = el.querySelector("canvas");
+  if (!c.dataset.scaled) { c.style.width = "272px"; c.style.height = "140px"; c.width = 544; c.height = 280; c.dataset.scaled = 1; c.style.position = "absolute"; }
+  const g = c.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 272, 140);
+  const k = Math.sqrt(fz / 7400), pw = 96 * k, ph = 104 * k, x0 = 120 - pw / 2, y0 = 66 - ph / 2;
+  const lean = Math.max(-1, Math.min(1, fy / Math.max(fz, 1))), push = Math.max(-1, Math.min(1, fx / Math.max(fz, 1)));
+  const gx = 120 - lean * pw * 0.42, gy = 66 - push * ph * 0.3;
+  const grad = g.createRadialGradient(gx, gy, 4, gx, gy, Math.max(pw, ph) * 0.95);
+  grad.addColorStop(0, heat(Math.min(1.1, u * 1.05))); grad.addColorStop(0.45, heat(u * 0.7)); grad.addColorStop(1, HEAT[0]);
+  g.fillStyle = grad; g.beginPath(); g.roundRect(x0, y0, pw, ph, 22 * k); g.fill();
+  g.strokeStyle = "rgba(255,255,255,0.55)"; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(120, y0 + 6); g.lineTo(120, y0 + ph - 6); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = "#17262a"; g.lineWidth = 1.6; g.beginPath(); g.arc(gx, gy, 4.5, 0, 7); g.stroke();
+  text(g, "grip used", 214, 58, { size: 14, color: C.muted, align: "center" });
+  text(g, `${(100 * u).toFixed(0)} %`, 214, 84, { size: 22, color: C.ink, weight: 600, align: "center" });
+}
+function drawLoad(p) {
+  const el = document.getElementById("tyre-load");
+  if (!el.dataset.built) { el.innerHTML = `<div class="name">Load transfer</div><canvas width="550" height="180" style="top:34px"></canvas>`; el.dataset.built = 1; }
+  const c = el.querySelector("canvas");
+  if (!c.dataset.scaled) { c.style.width = "550px"; c.style.height = "180px"; c.width = 1100; c.height = 360; c.dataset.scaled = 1; c.style.position = "absolute"; }
+  const g = c.getContext("2d"); g.setTransform(2, 0, 0, 2, 0, 0); g.clearRect(0, 0, 550, 180);
+  const tot = p.fz_f + p.fz_r, share = p.fz_f / tot, st = M.lr / (M.lf + M.lr);
+  const bx = 0, by = 18, bw = 550, bh = 34;
+  g.fillStyle = C.front; g.fillRect(bx, by, bw * share, bh); g.fillStyle = C.rear; g.fillRect(bx + bw * share, by, bw * (1 - share), bh);
+  g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(bx + bw * st, by - 6); g.lineTo(bx + bw * st, by + bh + 6); g.stroke();
+  text(g, `front ${(100 * share).toFixed(1)} %`, bx + 10, by + 23, { size: 16, color: C.ink, weight: 600 });
+  text(g, `rear ${(100 * (1 - share)).toFixed(1)} %`, bx + bw - 10, by + 23, { size: 16, color: C.ink, weight: 600, align: "right" });
+  text(g, "static", bx + bw * st, by + bh + 20, { size: 13, color: C.muted, align: "center" });
+  const rows = [["Inertial load transfer", `${fmt((p.fz_f - M.mass * G * st) / 1000)} kN to the front`],
+    ["Aerodynamic drag", `${(p.drag / 1000).toFixed(2)} kN`], ["Power at the wheels", `${(p.power / 1000).toFixed(0)} of ${(M.wheel_power / 1000).toFixed(0)} kW`]];
+  rows.forEach(([k, v], i) => { text(g, k, 0, 98 + 28 * i, { size: 17, color: C.muted }); text(g, v, 550, 98 + 28 * i, { size: 20, color: C.ink, weight: 600, align: "right" }); });
+}
+function drawLegend() {
+  const [g, w] = ctx2d("legend");
+  text(g, "Grip used  √(Fx² + Fy²) / μFz", 16, 20, { size: 15, color: C.ink, weight: 600 });
+  const x0 = 262, x1 = 470;
+  for (let i = 0; i <= 100; i++) { g.fillStyle = heat(1.1 * i / 100); g.fillRect(x0 + (x1 - x0) * i / 100, 10, (x1 - x0) / 100 + 1, 12); }
+  text(g, "0", x0 - 8, 21, { size: 13, color: C.muted, align: "right" }); text(g, "110 %", x1 + 8, 21, { size: 13, color: C.muted });
+  text(g, "one patch per axle (single-track model) · ○ leans with the resultant force", 16, 46, { size: 13, color: C.muted });
+}
+
+// ---------- observation ----------
+function diverging(v) { const a = new THREE.Color("#2b6f86"), m = new THREE.Color("#1c3236"), b = new THREE.Color("#ee8b3f");
+  const x = Math.max(-1, Math.min(1, v)); return "#" + (x < 0 ? m.clone().lerp(a, -x) : m.clone().lerp(b, x)).getHexString(); }
+function drawObs(t) {
+  const [g, w, h] = ctx2d("obs"), d = decision(t), o = d.obs;
+  text(g, "o ∈ ℝ¹⁰⁰ at 20 Hz", 16, 24, { size: 14, color: C.text, weight: 600 });
+  text(g, "no racing line, no target speed", w - 16, 24, { size: 13, align: "right" });
+  const x0 = 16, cw = (w - 32) / 100;
+  for (let i = 0; i < 100; i++) { g.fillStyle = diverging(o[i] / 1.2); g.fillRect(x0 + i * cw, 34, cw - 0.6, 22); }
+  const groups = [[0, 10, "state"], [10, 40, "curvature"], [40, 70, "left width"], [70, 100, "right width"]];
+  for (const [a, b, name] of groups) { g.strokeStyle = "#56777a"; g.lineWidth = 1; g.beginPath(); g.moveTo(x0 + a * cw + 1, 61); g.lineTo(x0 + a * cw + 1, 65); g.lineTo(x0 + b * cw - 2, 65); g.lineTo(x0 + b * cw - 2, 61); g.stroke();
+    text(g, name, x0 + (a + b) / 2 * cw, 80, { size: 12, align: "center" }); }
+  // preview corridor: widths and curvature at the 30 points, evenly spaced by index
+  const box = { x: 16, y: 104, w: w - 32, h: 106 }, mid = box.y + box.h / 2, n = 30, sc = D.obs_scales;
+  const X = i => box.x + box.w * i / (n - 1), WY = 4.2;
+  g.beginPath();
+  for (let i = 0; i < n; i++) g.lineTo(X(i), mid - o[40 + i] * sc.lateral * WY);
+  for (let i = n - 1; i >= 0; i--) g.lineTo(X(i), mid + o[70 + i] * sc.lateral * WY);
+  g.closePath(); g.fillStyle = "#28474b"; g.fill();
+  g.strokeStyle = "#56777a"; g.lineWidth = 1; g.beginPath(); g.moveTo(box.x, mid); g.lineTo(box.x + box.w, mid); g.stroke();
+  for (let i = 0; i < n; i++) { const k = o[10 + i] * sc.curvature, bar = Math.max(-1, Math.min(1, k * 40)) * box.h * 0.45;
+    g.strokeStyle = k > 0 ? C.front : C.rear; g.lineWidth = 4; g.beginPath(); g.moveTo(X(i), mid); g.lineTo(X(i), mid - bar); g.stroke(); }
+  for (const i of [0, 10, 20, 29]) text(g, `${D.preview[i] < 10 ? D.preview[i].toFixed(1) : D.preview[i].toFixed(0)} m`, X(i), box.y + box.h + 22, { size: 12, align: i === 0 ? "left" : i === 29 ? "right" : "center" });
+  text(g, "track preview: widths and curvature (left turn up) at 30 points ahead", box.x, box.y - 2, { size: 12 });
+}
+
+// ---------- g-g ----------
+function drawGG(t, p) {
+  const [g, w, h] = ctx2d("gg"), cx = w / 2, cy = h / 2 + 4, R = 92, GMAX = 1.25;
+  g.strokeStyle = C.grid; g.lineWidth = 1; g.beginPath(); g.moveTo(cx - R * 1.15, cy); g.lineTo(cx + R * 1.15, cy); g.moveTo(cx, cy - R * 1.15); g.lineTo(cx, cy + R * 1.15); g.stroke();
+  g.setLineDash([4, 4]); g.strokeStyle = "#8fb0aa"; g.lineWidth = 1.3; g.beginPath(); g.arc(cx, cy, R / GMAX, 0, 7); g.stroke(); g.setLineDash([]);
+  text(g, "1.0 g", cx + R / GMAX * 0.72 + 4, cy - R / GMAX * 0.72 - 4, { size: 12, color: C.text });
+  text(g, "L", 10, cy + 4, { size: 13, color: C.text }); text(g, "R", w - 18, cy + 4, { size: 13, color: C.text });
+  text(g, "brake", cx + 6, cy + R + 10, { size: 11 }); text(g, "throttle", cx + 6, cy - R - 2, { size: 11 });
+  const P = (ax, ay) => [cx - ay / G / GMAX * R, cy - ax / G / GMAX * R];  // left turn (ay > 0) drawn left
+  const f0 = Math.max(0, Math.floor(lerpIndex(S.t, t - 4)));
+  g.lineWidth = 1.6;
+  for (let i = f0; i < p.f - 1; i += 2) { const [x0, y0] = P(S.ax[i], S.ay[i]), [x1, y1] = P(S.ax[i + 2] ?? S.ax[i], S.ay[i + 2] ?? S.ay[i]);
+    g.strokeStyle = C.front; g.globalAlpha = 0.1 + 0.8 * (i - f0) / Math.max(p.f - f0, 1); g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }
+  g.globalAlpha = 1;
+  const [x, y] = P(p.ax, p.ay); g.fillStyle = "#ffffff"; g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); g.fillStyle = C.hot; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill();
+  const lat = p.ay / G, lon = p.ax / G, beta = Math.atan2(p.vy, p.vx) * 180 / Math.PI;
+  document.getElementById("lat").textContent = `${Math.abs(lat).toFixed(2)} g ${Math.abs(lat) < 0.005 ? "" : lat > 0 ? "left" : "right"}`;
+  document.getElementById("lon").textContent = `${fmt(lon)} g`;
+  document.getElementById("beta").textContent = `${fmt(beta, 2)}°`;
+}
+
+// ---------- actions ----------
+function drawActions(t, p) {
+  const [g, w, h] = ctx2d("actions"), d = decision(t), dm = M.delta_max;
+  // steering: command, actual angle and the policy's +-1 sigma
+  const sx = 112, sw = 330, sy = 40, X = v => sx + (v / dm + 1) / 2 * sw;
+  text(g, "Steering", 0, sy + 6, { size: 20, color: C.ink, weight: 600 });
+  text(g, "L", sx, sy - 20, { size: 14, color: C.muted, align: "center" }); text(g, "0", sx + sw / 2, sy - 20, { size: 14, color: C.muted, align: "center" });
+  text(g, "R", sx + sw, sy - 20, { size: 14, color: C.muted, align: "center" });
+  // the axis runs left-to-right from L to R: positive angles (left) on the left
+  const XL = v => sx + (1 - (v / dm + 1) / 2) * sw;
+  g.fillStyle = "#d9e1dc"; g.beginPath(); g.roundRect(sx, sy - 4, sw, 8, 4); g.fill();
+  const mean = Math.max(-1, Math.min(1, d.mean_steer)) * dm, sd = d.std_steer * dm;
+  g.fillStyle = "rgba(36, 137, 122, 0.28)"; g.fillRect(Math.min(XL(mean - sd), XL(mean + sd)), sy - 9, Math.abs(XL(mean + sd) - XL(mean - sd)), 18);
+  g.strokeStyle = C.teal; g.lineWidth = 3; g.beginPath(); g.moveTo(XL(0), sy); g.lineTo(XL(d.delta_ref), sy); g.stroke();
+  g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); g.moveTo(XL(0), sy - 8); g.lineTo(XL(0), sy + 8); g.stroke();
+  g.fillStyle = C.teal; g.beginPath(); g.arc(XL(d.delta_ref), sy, 6, 0, 7); g.fill();
+  g.strokeStyle = C.ink; g.lineWidth = 2; g.beginPath(); g.arc(XL(p.delta), sy, 8.5, 0, 7); g.stroke();
+  text(g, `command ${fmt(d.delta_ref * 180 / Math.PI, 1)}°  ·  wheel ${fmt(p.delta * 180 / Math.PI, 1)}°  ·  policy σ shaded`, sx, sy + 30, { size: 13, color: C.muted });
+  // brake / throttle from the longitudinal command, and the power used
+  const bars = [["Brake", Math.max(-p.tau, 0), C.hot], ["Throttle", Math.max(p.tau, 0), C.teal], ["Power", p.power / M.wheel_power, "#4f7f86"]];
+  bars.forEach(([name, v, col], i) => {
+    const bx = 18 + i * 104, by = 96, bw = 40, bh = 118;
+    g.fillStyle = "#d9e1dc"; g.fillRect(bx, by, bw, bh);
+    g.fillStyle = col; g.fillRect(bx, by + bh * (1 - Math.min(v, 1)), bw, bh * Math.min(v, 1));
+    text(g, name, bx + bw / 2, by + bh + 26, { size: 18, color: C.ink, weight: 600, align: "center" });
+    text(g, `${(100 * v).toFixed(0)}`, bx + bw + 8, by + 14, { size: 13, color: C.muted });
+  });
+  // critic value
+  text(g, "Critic value V(o)", 330, 108, { size: 17, color: C.muted });
+  text(g, d.value.toFixed(2), 330, 142, { size: 30, color: C.ink, weight: 600 });
+  const i1 = Math.floor(lerpIndex(DEC.t, t)), i0 = Math.max(0, i1 - 160), gx = 330, gy = 160, gw = 136, gh = 54;
+  let lo = Infinity, hi = -Infinity; for (let i = 0; i < DEC.value.length; i++) { lo = Math.min(lo, DEC.value[i]); hi = Math.max(hi, DEC.value[i]); }
+  g.strokeStyle = C.teal; g.lineWidth = 1.8; g.beginPath();
+  for (let i = i0; i <= i1; i++) { const X1 = gx + gw * (i - i1 + 160) / 160, Y1 = gy + gh - (DEC.value[i] - lo) / (hi - lo) * gh; i === i0 ? g.moveTo(X1, Y1) : g.lineTo(X1, Y1); }
+  g.stroke(); text(g, "last 8 s", gx + gw, gy + gh + 18, { size: 12, color: C.muted, align: "right" });
+}
+
+// ---------- lap ----------
+const refAt = s => refTimeAt(Math.max(0, Math.min(M.length, s)));
+function drawLap(t, p) {
+  document.getElementById("speed").textContent = (p.vx * 3.6).toFixed(0);
+  const lt = Math.max(t, 0), mm = Math.floor(lt / 60), ss = lt - 60 * mm;
+  document.getElementById("laptime").textContent = `${mm}:${ss.toFixed(2).padStart(5, "0")}`;
+  const gap = t - refAt(p.s);
+  document.getElementById("gap").textContent = fmt(t < 0.05 ? 0 : gap);
+  document.getElementById("distance").textContent =
+    `${Math.max(0, p.s).toFixed(0)} / ${M.length.toFixed(0)} m · lap ${M.lap_time.toFixed(2)} s, optimum ${M.reference_lap_time.toFixed(2)} s`;
+  const [g, w, h] = ctx2d("gaptrace");
+  const n = 260, ys = [];
+  for (let k = 0; k <= n; k++) { const tt = t * k / n, q = step(tt); ys.push(tt - refAt(q.s)); }
+  const Y = v => h - 6 - Math.max(0, v) / 5 * (h - 12), X = tt => (tt / M.lap_time) * w;
+  g.fillStyle = "#dfe5e0"; g.fillRect(0, h - 6, w, 1);
+  for (const v of [1, 2, 3, 4, 5]) { g.fillStyle = "#e4e8e3"; g.fillRect(0, Y(v), w, 1); }
+  g.fillStyle = "rgba(36,137,122,0.16)"; g.strokeStyle = C.teal; g.lineWidth = 2; g.beginPath(); g.moveTo(0, Y(0));
+  ys.forEach((v, k) => g.lineTo(X(t * k / n), Y(v))); g.lineTo(X(t), Y(0)); g.closePath(); g.fill();
+  g.beginPath(); ys.forEach((v, k) => k ? g.lineTo(X(t * k / n), Y(v)) : g.moveTo(0, Y(v))); g.stroke();
+  text(g, "+5 s", w, Y(5) - 3, { size: 11, color: C.muted, align: "right" });
+}
+
+drawLegend();
+window.renderFrame = (t) => {
+  const p = step(t);
+  placeCars(t, p); drawChase(t, p); drawOverhead(t, p);
+  drawAxle("front", t, p, "front"); drawAxle("rear", t, p, "rear");
+  tyreBlock("tyre-front", "Front axle", "", p, "f"); tyreBlock("tyre-rear", "Rear axle", "", p, "r"); drawLoad(p);
+  drawObs(t); drawGG(t, p); drawActions(t, p); drawLap(t, p);
+  return true;
+};
+await document.fonts.ready;
+window.renderFrame(parseFloat(params.get("t") ?? "30"));
+window.dashboardReady = true;
+</script>
+</body>
+</html>
