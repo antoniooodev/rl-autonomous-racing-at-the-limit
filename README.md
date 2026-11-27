@@ -1,118 +1,239 @@
-# RL Autonomous Racing at the Limit
+<h1 align="center">RL Autonomous Racing at the Limit</h1>
 
-**Model-free reinforcement learning that drives a race car at the limit of grip.** PPO policies learn to lap the
-Circuit de Barcelona-Catalunya in a simulated GT4-class car only from interaction with the simulator: no demonstrations,
-no reference line, no safety shield. They lap on average 4.5 % from the minimum-time lap of the same car.
+<p align="center">
+  <b>Model-free reinforcement learning that drives a race car at the limit of grip.</b><br>
+  PPO, a single-track Pacejka car on the Circuit de Barcelona-Catalunya, and a minimum-time lap that measures how close it gets.
+</p>
 
-<!-- VIDEO: replace this image with the URL of the uploaded MP4 (outputs/video/lap.mp4) -->
-<p align="center"><img src="docs/figures/dashboard.jpg" alt="Dashboard of a PPO policy braking into turn 1 of Catalunya at the limit" width="100%"></p>
+<p align="center">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white">
+  <img alt="PyTorch" src="https://img.shields.io/badge/PyTorch-EE4C2C?logo=pytorch&logoColor=white">
+  <img alt="Stable-Baselines3" src="https://img.shields.io/badge/Stable--Baselines3-PPO-1f8a7a">
+  <img alt="Gymnasium" src="https://img.shields.io/badge/Gymnasium-environment-1c3236">
+  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/licence-MIT-lightgrey"></a>
+</p>
 
-<sub>A flying lap of the Nominal policy (seed 12), turns 1–3 in real time. Chase and overhead cameras, with the car's
-own path and the ghost of the minimum-time lap; each axle's Pacejka curve scaled by its current lateral capacity, with
-the operating point and its friction circle; loads, forces and grip used; the policy's 100-entry observation, its
-actions with their standard deviation, and the critic's value; the live gap to the minimum-time lap.</sub>
+<p align="center">
+  <a href="#the-problem">Problem</a> ·
+  <a href="#the-approach">Approach</a> ·
+  <a href="#what-we-found">Findings</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#usage">Usage</a> ·
+  <a href="docs/method.md">Method in detail</a>
+</p>
 
-| **+3.8 %** | **49 / 50** | **50 / 50** | **+0.24 s** |
-| :---: | :---: | :---: | :---: |
-| best flying lap from the minimum-time lap (132.64 s vs 127.83 s) | protocol laps completed by five seeds trained from random weights | laps of every car of the training range, held-out cars included | at most, the lap time that knowing the car's balance gains |
+https://github.com/user-attachments/assets/2aa27175-e365-4c73-82dd-88943ebe4d63
 
-## What it does
+<p align="center"><sub>The Nominal policy (seed 12) on a flying lap, turns 1–3 in real time: chase and overhead cameras with
+the ghost of the minimum-time lap, the Pacejka curve and friction circle of each axle, loads and grip used, the
+policy's observation, actions and value, and the live gap to the minimum-time lap.</sub></p>
 
-- **The car.** A single-track (bicycle) model in the Frenet frame of the centreline, with Pacejka tyres and combined
-  slip, inertial load transfer, aerodynamic drag and the power limit of a Porsche 718 Cayman GT4. NumPy, 100 Hz.
-- **The policy.** PPO (Stable-Baselines3) at 20 Hz. It observes the car's state and a preview of the track widths and
-  curvature (100 numbers); it commands the steering and the rate of the throttle-brake. It is rewarded for progress
-  along the centreline, and nothing tells it where the tyres peak.
-- **The yardstick.** A minimum-time lap of the same plant, solved as an optimal-control problem with CasADi, measures
-  how far each policy is from the limit. No policy ever sees it.
-- **The question.** How does such a policy cope with cars that handle differently? One scalar, the balance index `b`,
-  moves lateral grip between the axles: understeer for `b < 0`, oversteer for `b > 0`. A **Nominal** policy trained
-  on `b = 0` is compared with a **Randomised** one trained on a range of `b` and an **Oracle** that also observes `b`.
+## The problem
 
-## Results
+A racing driver is fast because they drive **at the limit of grip**: through every corner the tyres work at the slip
+angle where their force peaks, and the car is one small mistake away from sliding off. Below that limit the car is
+slow; beyond it, the tyres lose force and the car spins or runs wide. The fastest lap lies exactly on that edge.
 
-- **PPO from random weights drives at the limit.** Five seeds, 600 M decisions each, complete 49 of 50 laps from
-  standing starts at a mean +4.51 % [3.84, 5.21] from the minimum-time lap; longer training brings them to +3.0–3.6 %.
-- **Most of the remaining gap is the line, not the grip.** The policies brake at the same points and carry nearly the
-  same corner speeds, but leave the outside of the corners unused: a minimum-time lap confined to the width a policy
-  actually uses explains a median 88 % of its gap.
-- **At the limit, the balance of the car matters on every corner.** The Nominal policy drives only cars within ±0.03
-  of its own `b`. Randomised and Oracle policies drive every car of their range, held-out values included, at
-  3.5–5 % from each car's own minimum-time lap; randomising costs 0.3–1.3 % of lap time, not reliability.
-- **Knowing `b` changes how the car is driven, not how fast.** The Oracle adapts its corner entry and apex speed like
-  the minimum-time lap does, but gains at most 0.24 s inside the range, below the 0.5 s fixed in advance: a policy with
-  memory is not needed here. Its advantage is outside the range, on more oversteering cars.
+That makes the limit a hard place for reinforcement learning. A policy learns by trying, and at the limit almost
+every exploratory mistake ends the lap; the reward for going a little faster sits right next to the penalty for going
+too fast. Most work on learned racing sidesteps this with help from a model: a reference racing line to follow,
+demonstrations from an expert or a controller, or a safety layer that overrides the policy near the limit.
+
+This project asks whether a policy can get there **without any of that**, learning only from trial and error in a
+simulator, and how close to the true limit it gets. It then asks a second, practical question: a policy learned on one
+car meets a car that handles differently, with a little more grip at the front or at the rear. **Does it still drive
+it?**
+
+## The approach
+
+**A car where the limit is real.** The simulator is a single-track (bicycle) model with Pacejka tyres: lateral force
+rises with slip angle, peaks, and falls beyond the peak, and braking or accelerating takes grip away from cornering
+(combined slip). Weight shifts between the axles under braking and acceleration, drag and a 249 kW power limit shape
+the straights. The car is a Porsche 718 Cayman GT4 on the Circuit de Barcelona-Catalunya.
+
+**A policy that is told nothing about how to drive.** The policy sees the car's speeds and heading, its own last
+commands, and a preview of the track ahead: its curvature and width at 30 points up to 320 m away. It is not given a
+racing line, a target speed or a braking point. It commands the steering and the throttle-brake, and it is rewarded
+for the distance it covers along the track, with a penalty for leaving it. It trains with PPO on 320 cars in parallel,
+each starting from a random point of the lap at a random speed it can still survive.
+
+**A ruler the policy never sees.** To know how far from the limit the policy is, the same car is driven by optimal
+control: a minimum-time lap solved with CasADi, the fastest lap the car can physically do. It is used only to measure.
+
+**A family of cars.** One number, the balance index `b`, moves lateral grip between the front and the rear axle at a
+constant total: negative values give an understeering car, positive values an oversteering one. Three policies are
+compared: a **Nominal** one trained on the original car, a **Randomised** one trained on a range of cars without being
+told which one it drives, and an **Oracle** that is told.
+
+```mermaid
+flowchart LR
+    P["PPO policy"] -- "steering, throttle-brake · 20 Hz" --> E
+    subgraph E [Simulator]
+        V["single-track car · 100 Hz<br/>Pacejka tyres, load transfer,<br/>drag, power limit"]
+    end
+    E -- "car state + track preview" --> P
+    E -- "reward: progress − failure" --> P
+    E -. "laps" .-> M["distance from the limit"]
+    O["minimum-time lap<br/>(optimal control)"] -. "evaluation only" .-> M
+```
+
+## What we found
+
+**1. Trial and error alone reaches the limit.** Trained from random weights, the policy laps Catalunya about 4–5 %
+slower than the fastest lap the car can do: about five seconds on a lap of 128. It completes practically every lap from
+standing starts, and five independent training runs end up within two percentage points of each other. It brakes within a few
+metres of where optimal control brakes and follows the same speed profile on the straights.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/lap_profiles.png">
   <img src="docs/figures/light/lap_profiles.png" alt="speed and time gap of the flying laps against the minimum-time lap">
 </picture>
 
+<sub>Speed along the lap and time lost against the minimum-time lap. The gap grows by small steps in every corner, not
+in one place.</sub>
+
+**2. What is missing is the line, not the grip.** The policy takes nearly the optimal line through every corner, but
+a narrower one: it does not use the outside of the track at corner entry and exit, staying 2.5–4 m from the edge where
+the optimal lap touches it. Solving the optimal lap again on a track narrowed to the width the policy actually uses
+explains most of the gap; on that narrower track the policy's corner speeds are already as high as the optimum's. In
+other words, the policy has learned to use the tyres; it has not learned to open the corner. Two causes are plausible:
+the reward measures progress along the centreline, which favours the inside of a corner, and the policy keeps a
+margin from the edges for the random noise it drives with during training. A reward that pays for a corner only once
+it is completed did not widen the line consistently.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/corner_zooms.png">
+  <img src="docs/figures/light/corner_zooms.png" alt="racing lines of the policies and of the minimum-time lap in six corners">
+</picture>
+
+<sub>Lines through six grip-limited corners: the policies (colours) against the minimum-time lap (black).</sub>
+
+**3. It drives with a safety margin on the rear.** Optimal control holds both axles at their peak slip through every
+fast corner. The policy pushes the front axle to and beyond its peak but keeps the rear below it: it drives with
+understeer, a stable car bought with a slower corner.
+
+**4. A car that handles differently breaks a specialised policy.** The Nominal policy, trained on one car, drives only cars very close to it:
+moving 2 % of the lateral grip to the front axle is enough for it to lose every lap. At the limit there is no slack:
+every corner depends on how much grip each axle has.
+
+**5. Training on many cars fixes it at a small cost.** The Randomised policy, which never knows which car it drives,
+laps every car of its training range, including cars it never saw, within about 5 % of each car's own optimum.
+On the original car it gives up a fraction of a second to about 1.7 s, more the wider the range of cars it learned.
+
+**6. Being told the car changes how it drives, not how fast.** The Oracle adapts like optimal control does: on an
+oversteering car it enters the slowest corner slower and carries more speed through the apex. Yet inside the training
+range this gains less than a quarter of a second per lap, under the half second set in advance as worth a policy with
+memory. Knowing the car only pays off beyond the training range, on more oversteering cars, where the Oracle still
+completes most laps and the Randomised policy none.
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/balance_heatmaps.png">
   <img src="docs/figures/light/balance_heatmaps.png" alt="laps completed and distance from the limit over the balance index">
 </picture>
 
-<sub>Top: speed and time gap of the flying laps against the minimum-time lap. Bottom: laps completed out of 50 and mean
-distance from each car's minimum-time lap, over 13 values of `b`; boxes mark each training range, diamonds the held-out
-values.</sub>
+<sub>Laps completed out of 50 and distance from each car's own optimum, for cars from understeering (left) to
+oversteering (right). Boxes mark the cars each policy trained on, diamonds the cars held out of training.</sub>
 
-All numbers, figures and confidence intervals are in **[docs/findings.md](docs/findings.md)**; the plant, the
-environment, the learning problem, the training and the evaluation, file by file, in **[docs/method.md](docs/method.md)**.
+**What this means for learned racing drivers.** A progress reward and enough parallel experience are enough to reach
+the limit of a car without demonstrations or a reference line. The remaining time is in the racing line, so that is
+where the reward design matters. And randomising the car during training is a cheap, effective way to make a policy
+robust to the car it meets; an explicit estimate of the car is only worth adding outside the range it trained on.
 
-## Quick start
+Every number, with its confidence interval and the protocol behind it, is in [docs/findings.md](docs/findings.md);
+the simulator, the environment, the training and the evaluation are described file by file in
+[docs/method.md](docs/method.md).
+
+## Installation
 
 ```bash
+git clone https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit.git
+cd rl-autonomous-racing-at-the-limit
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev]"            # add the "reference" extra (CasADi) for the minimum-time lap
-pytest                             # plant, environment, tracks, learning and evaluation (seconds)
+pip install -e ".[dev]"            # add ",reference" for the minimum-time lap (CasADi)
+pytest                             # plant, environment, tracks, learning and evaluation, in seconds
 ```
 
+## Usage
+
+**Use the environment.**
+
 ```python
-from contextual_bicycle_pacejka.env import make_env
 import numpy as np
+from contextual_bicycle_pacejka.env import make_env
 
 env = make_env("data/tracks/catalunya/reference.npz", stage=7, b_range=(-0.21, 0.03), oracle=True)
 obs, info = env.reset(seed=42)
 obs, reward, terminated, truncated, info = env.step(np.array([0.0, 0.5], dtype=np.float32))
 ```
 
-## Reproduce
+**Train a policy at the limit** (about 8 hours on 10 cores):
 
-| Step | Command |
-| --- | --- |
-| Train a policy at the limit (600 M decisions, about 8 h on 10 cores) | `python scripts/train_curriculum.py --seed 10 --stages 7 --budget 600000000 --gamma 0.995 --tag nominal_limit` |
-| Minimum-time lap of a car | `python scripts/min_time_lap.py --b 0 --standing-starts` |
-| Protocol laps against the minimum-time lap | `python scripts/evaluate_balance.py --tag nominal_limit --stage 7 --grid 0 --seeds 10 11 12 13 14` |
-| Or download the recorded results (90 MB) instead of training | `python scripts/fetch_results.py` |
-| Figures | `python scripts/figures/record_laps.py && python scripts/figures/make_readme_figures.py` |
-| Video | `python scripts/video/export_lap.py && (cd scripts/video && npm install && node render_video.mjs)` |
+```bash
+python scripts/train_curriculum.py --seed 10 --stages 7 --budget 600000000 --gamma 0.995 --tag nominal_limit
+```
 
-Everything is written to `outputs/`, which is not tracked. The scripts need `PYTHONPATH=src` unless the package is
-installed. The video needs Node and ffmpeg: the dashboard (`scripts/video/dashboard.html`, three.js) draws each frame
-from a lap exported at plant resolution, and a headless Chromium captures it.
+**Measure it against the minimum-time lap:**
 
-## Repository layout
+```bash
+python scripts/min_time_lap.py --b 0 --standing-starts
+python scripts/evaluate_balance.py --tag nominal_limit --stage 7 --grid 0 --seeds 10 11 12 13 14 --name nominal_limit
+python scripts/compare_with_reference.py --evaluation outputs/evaluation/balance/nominal_limit.json
+```
+
+**Rebuild the figures and the video without training**, from the recorded results (90 MB, release
+[`results-v1`](https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit/releases/tag/results-v1)):
+
+```bash
+python scripts/fetch_results.py
+python scripts/figures/make_readme_figures.py
+python scripts/video/export_lap.py --tag nominal_limit_cont
+cd scripts/video && npm install && node render_video.mjs --data /outputs/video/nominal_limit_cont_s12_b+0.00.json
+```
+
+The scripts write to `outputs/`, which is not tracked. The video needs Node and ffmpeg.
+
+## Repository structure
 
 ```
 src/contextual_bicycle_pacejka/
-    model/       vehicle plant, tyres, load transfer, powertrain, track, observation, failures, reward
-    env/         Gymnasium environment at 20 Hz, vectorised form, speed stages, setup sampling
-    learning/    PPO configuration, training monitor, speed curriculum
-    reference/   minimum-time lap (evaluation only)
-    evaluation/  protocol laps, corners, distance from the limit, evaluation over b, statistics
-    spec/        constants and vector layouts;  tracks/  centreline reference from the TUM database
-data/tracks/     the Catalunya circuit
-scripts/         training, evaluation, minimum-time lap, analysis; figures/ and video/
-docs/            method, findings and figures
-tests/           plant and environment against golden rollouts, balance index, minimum-time lap, learning, evaluation
+    model/        plant, tyres, load transfer, powertrain, track, observation, failures, reward
+    env/          Gymnasium environment, vectorised form, speed stages, setup sampling
+    learning/     PPO configuration, training monitor, speed curriculum
+    reference/    minimum-time lap (evaluation only)
+    evaluation/   protocol laps, corners, distance from the limit, evaluation over b, statistics
+    spec/         constants and vector layouts
+    tracks/       centreline reference from the TUM racetrack database
+scripts/          training, evaluation, minimum-time lap, analysis
+    figures/      recorded laps and figures
+    video/        the dashboard video of the README
+data/tracks/      the Catalunya circuit
+docs/             method, findings and figures
+tests/            plant and environment against golden rollouts, balance index, minimum-time lap, learning, evaluation
 ```
 
-An earlier line of this project, which trained policies by imitation of a model-based teacher, is kept at the tag
+An earlier version of this project, which trained policies by imitation of a model-based teacher, is kept at the tag
 `legacy-imitation`.
+
+## Citation
+
+```bibtex
+@software{tangaro2026rlracing,
+  author = {Tangaro, Antonio},
+  title  = {{RL Autonomous Racing at the Limit}: model-free reinforcement learning at the limit of grip},
+  year   = {2026},
+  url    = {https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit}
+}
+```
+
+## Acknowledgements
+
+The progress reward and the PPO configuration follow Czechmanowski et al. (IROS 2025); the tyre shape factors are the
+identified AV-24 values of Jardali et al.; PPO is the implementation of
+[Stable-Baselines3](https://github.com/DLR-RM/stable-baselines3); the circuit comes from the
+[TUM racetrack database](https://github.com/TUMFTM/racetrack-database).
 
 ## License
 
 The code is released under the [MIT License](LICENSE). The Catalunya centreline in
-`data/tracks/catalunya/tum_centerline.csv` comes from the [TUM racetrack database](https://github.com/TUMFTM/racetrack-database)
-and keeps its own licence, the [LGPL-3.0](data/tracks/LICENSE-TUM-racetrack-database).
+`data/tracks/catalunya/tum_centerline.csv` keeps its own licence, the
+[LGPL-3.0](data/tracks/LICENSE-TUM-racetrack-database).
