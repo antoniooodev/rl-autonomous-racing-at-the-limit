@@ -35,6 +35,11 @@ defaults:
       path: ""
     values:
       layout: default
+      image:
+        path: /assets/video/lap_preview.gif
+        width: 1200
+        height: 627
+        alt: Dashboard of the policy driving a flying lap of Catalunya at the limit of grip
   - scope:
       path: method.md
     values:

@@ -1,6 +1,6 @@
 ---
-title: Home
-nav_order: 1
+title: RL Autonomous Racing at the Limit
+nav_exclude: true
 permalink: /
 ---
 
@@ -14,14 +14,13 @@ Circuit de Barcelona-Catalunya, and a minimum-time lap that measures how close i
 [Get started](getting_started.md){: .btn .btn-primary .fs-5 .mb-4 .mb-md-0 .mr-2 }
 [View on GitHub](https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit){: .btn .fs-5 .mb-4 .mb-md-0 }
 
-<video controls muted playsinline preload="metadata" width="100%"
-       poster="{{ '/assets/video/lap_poster.jpg' | relative_url }}">
-  <source src="{{ '/assets/video/lap.mp4' | relative_url }}" type="video/mp4">
-</video>
+<img src="{{ '/assets/video/lap_preview.gif' | relative_url }}" width="100%"
+     alt="Dashboard of the policy driving a flying lap of Catalunya at the limit of grip">
 
-<sub>The Nominal policy (seed 12) on a flying lap, turns 1–3 in real time: chase and overhead cameras with the ghost of
-the minimum-time lap, the Pacejka curve and friction circle of each axle, loads and grip used, the policy's
-observation, actions and value, and the live gap to the minimum-time lap.</sub>
+<sub>The Nominal policy (seed 12) on a flying lap, in real time: chase and overhead cameras with the ghost of the
+minimum-time lap, the Pacejka curve and friction circle of each axle, loads and grip used, the policy's observation,
+actions and value, and the live gap to the minimum-time lap.
+[Watch the full video of turns 1–3]({{ '/assets/video/lap.mp4' | relative_url }}) (30 s).</sub>
 
 ## The problem
 
