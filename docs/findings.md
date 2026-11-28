@@ -1,6 +1,6 @@
 # Findings
 
-The full results of the study, with the figures of the README and the ones behind them. The method is in [method.md](method.md); the summary is in the [README](../README.md).
+The full results of the study, with the figures of the README and the ones behind them. The method is in [method.md](method.md); the summary is in the [README](https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit#readme).
 
 All numbers below use the protocol of the evaluation ([method](method.md#6-evaluation--evaluation-reference)): 5 seeds × 10 standing starts, the mean action, intervals at 95 %. The criteria were fixed before each run and not changed after it.
 

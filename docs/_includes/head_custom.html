@@ -1,0 +1,11 @@
+<script>
+  // Follow the colour scheme of the system, as the light and dark figures of the pages do.
+  (function () {
+    var dark = window.matchMedia("(prefers-color-scheme: dark)");
+    function apply() {
+      if (window.jtd && jtd.setTheme) jtd.setTheme(dark.matches ? "dark" : "light");
+    }
+    document.addEventListener("DOMContentLoaded", apply);
+    dark.addEventListener("change", apply);
+  })();
+</script>

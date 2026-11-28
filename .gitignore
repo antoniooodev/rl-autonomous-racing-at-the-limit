@@ -34,3 +34,9 @@ graphify-out/
 
 # Node packages of scripts/video
 node_modules/
+
+# Jekyll site of docs/
+docs/_site/
+docs/.jekyll-cache/
+docs/vendor/
+docs/.bundle/

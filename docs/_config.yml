@@ -1,0 +1,56 @@
+title: RL Autonomous Racing at the Limit
+description: >-
+  Model-free reinforcement learning that drives a race car at the limit of grip: PPO, a single-track Pacejka car on the
+  Circuit de Barcelona-Catalunya, and a minimum-time lap that measures how close it gets.
+theme: just-the-docs
+
+url: https://antoniooodev.github.io
+baseurl: /rl-autonomous-racing-at-the-limit
+
+aux_links:
+  Repository on GitHub: https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit
+
+color_scheme: light
+search_enabled: true
+heading_anchors: true
+back_to_top: true
+back_to_top_text: Back to top
+
+mermaid:
+  version: "11.4.1"
+
+footer_content: >-
+  Code released under the <a href="https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit/blob/main/LICENSE">MIT License</a>.
+
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-relative-links
+
+relative_links:
+  enabled: true
+  collections: false
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: default
+  - scope:
+      path: method.md
+    values:
+      title: Method
+      nav_order: 3
+  - scope:
+      path: findings.md
+    values:
+      title: Findings
+      nav_order: 4
+
+exclude:
+  - Gemfile
+  - Gemfile.lock
+  - vendor
+  - .jekyll-cache
+
+optional_front_matter:
+  remove_originals: true

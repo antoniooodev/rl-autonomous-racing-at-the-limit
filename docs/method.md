@@ -1,6 +1,6 @@
 # Method
 
-How the simulator, the environment, the learning problem, the training and the evaluation are built, file by file. The results are in [findings.md](findings.md); the summary is in the [README](../README.md).
+How the simulator, the environment, the learning problem, the training and the evaluation are built, file by file. The results are in [findings.md](findings.md); the summary is in the [README](https://github.com/antoniooodev/rl-autonomous-racing-at-the-limit#readme).
 
 ## 1. Vehicle plant — `model/`
 
