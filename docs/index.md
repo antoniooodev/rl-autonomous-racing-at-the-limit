@@ -135,5 +135,4 @@ the limit of a car without demonstrations or a reference line. The remaining tim
 where the reward design matters. And randomising the car during training is a cheap, effective way to make a policy
 robust to the car it meets; an explicit estimate of the car is only worth adding outside the range it trained on.
 
-Every number, with its confidence interval and the protocol behind it, is in [Findings](findings.md); how this work
-relates to recent research is in [Related work](related_work.md).
+Every number, with its confidence interval and the protocol behind it, is in [Findings](findings.md).

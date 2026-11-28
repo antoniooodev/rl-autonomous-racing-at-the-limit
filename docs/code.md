@@ -27,7 +27,7 @@ scripts/          training, evaluation, minimum-time lap, analysis
     figures/      recorded laps and figures
     video/        the dashboard video
 data/tracks/      the Catalunya circuit
-docs/             this site: method, findings, related work and figures
+docs/             this site: method, findings and figures
 tests/            plant and environment against golden rollouts, balance index, minimum-time lap, learning, evaluation
 ```
 
