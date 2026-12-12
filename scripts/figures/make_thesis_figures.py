@@ -1011,6 +1011,183 @@ def cost_and_regret(track: Track, out: Path) -> None:
     plt.close(fig)
 
 
+# ---------- the three figures of the README ----------
+# One accent for the policy, an orange; Randomised and Oracle take the next two slots of the
+# validated categorical palette, the optimum is drawn in ink. Every series is named in a legend or next to its line.
+README_COLOURS = ({"nominal": "#e76624", "randomised": "#338ced", "oracle": "#00a888"} if thesis_plots.DARK
+                  else {"nominal": "#f47230", "randomised": "#257de0", "oracle": "#00b894"})
+CORNER_WINDOW = 120.0  # metres before and after each grip-limited corner over which its line is measured
+
+
+def braking_point(run: dict[str, np.ndarray], after: float) -> float:
+    """First position after ``after`` [m] where the command turns to braking."""
+    s, tau = run["s"], run["tau"]
+    i = np.flatnonzero((s > after) & (tau < -0.1))[0]
+    return float(s[i])
+
+
+def width_used(run: dict[str, np.ndarray], start: float, end: float) -> float:
+    """Spread of the lateral offset [m] of a lap between start and end: the width of track its line uses."""
+    s = np.arange(start, end, 1.0)
+    ey = np.interp(s, np.maximum.accumulate(run["s"]), run["ey"])
+    return float(ey.max() - ey.min())
+
+
+def corner_labels(ax) -> None:
+    for i, (a, b) in enumerate(WINDOWS):
+        nudge = {7: -14.0, 8: 14.0}.get(i, 0.0)
+        ax.text(0.5 * (a + b) + nudge, 1.01, f"C{i + 1}", transform=ax.get_xaxis_transform(), fontsize=8,
+                color=INK_3, ha="right" if i == 7 else "left" if i == 8 else "center", va="bottom")
+
+
+@figure("headline_lap")
+def headline_lap(track: Track, out: Path) -> None:
+    ref = reference(0.0)
+    laps = flying_laps("nominal_limit", track)
+    best = laps[SEED]
+    accent = README_COLOURS["nominal"]
+    s = np.arange(0.0, track.length, 1.0)
+    fig, (top, bottom) = plt.subplots(2, 1, figsize=(12, 6.6), sharex=True, gridspec_kw={"height_ratios": [3, 2]})
+    corner_labels(top)
+    for ax in (top, bottom):
+        for a, b in WINDOWS:
+            ax.axvspan(a, b, color=GRID, alpha=0.55, lw=0, zorder=0)
+    for seed, lap in laps.items():
+        if seed != SEED:
+            top.plot(lap["s"], 3.6 * lap["vx"], color=accent, lw=0.7, alpha=0.3, zorder=2)
+            bottom.plot(s, time_at(lap, s) - reference_time_at(ref, s), color=accent, lw=0.8, alpha=0.3, zorder=2)
+    top.plot(ref["s"], 3.6 * ref["vx"], color=OPTIMUM, lw=1.25, ls=(0, (4, 2.5)), zorder=4)
+    top.plot(best["s"], 3.6 * best["vx"], color=accent, lw=2.0, zorder=3)
+    gap = time_at(best, s) - reference_time_at(ref, s)
+    bottom.fill_between(s, 0, gap, color=accent, alpha=0.13, lw=0, zorder=1)
+    bottom.plot(s, gap, color=accent, lw=2.0, zorder=3)
+    bottom.axhline(0, color=OPTIMUM, lw=1.1, ls=(0, (4, 2.5)), zorder=4)
+    bottom.text(s[-1] + 30, gap[-1], f"+{gap[-1]:.2f} s", va="center", ha="left", fontsize=10.5, color=INK,
+                fontweight="semibold")
+
+    # the first braking zone: where the policy brakes against where optimal control does
+    b_policy, b_ref = braking_point(best, 400.0), braking_point(ref, 400.0)
+    v_top = 3.6 * float(np.interp(b_policy, best["s"], best["vx"]))
+    top.annotate(f"brakes for turn 1 at {b_policy:.0f} m\noptimal control: {b_ref:.0f} m",
+                 xy=(b_policy, v_top), xytext=(b_policy + 170, v_top + 4), fontsize=9, color=INK_2, va="center",
+                 arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.8, "shrinkA": 2, "shrinkB": 3})
+    bottom.annotate("the gap grows by a little in every corner, not in one place",
+                    xy=(2135, float(np.interp(2135, s, gap))), xytext=(1150, 3.2), fontsize=9, color=INK_2,
+                    arrowprops={"arrowstyle": "-", "color": INK_3, "lw": 0.8, "shrinkA": 2, "shrinkB": 3})
+
+    top.set_ylabel("speed [km/h]")
+    top.set_ylim(40, 265)
+    bottom.set_ylabel("behind the\nminimum-time lap [s]")
+    bottom.set_xlabel("distance along the lap [m]")
+    bottom.set_xlim(0, track.length)
+    bottom.set_ylim(-0.4, max(gap[-1], max(time_at(l, s[-1:])[0] - reference_time_at(ref, s[-1:])[0]
+                                             for l in laps.values())) + 0.6)
+    handles = [Line2D([], [], color=OPTIMUM, lw=1.25, ls=(0, (4, 2.5)),
+                      label=f"minimum-time lap, optimal control  ·  {float(ref['lap_time']):.2f} s"),
+               Line2D([], [], color=accent, lw=2.0, label=f"PPO policy, seed {SEED}  ·  {float(best['lap_time']):.2f} s"),
+               Line2D([], [], color=accent, lw=0.8, alpha=0.4, label="four other training seeds")]
+    top.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.0, 1.07), ncol=3, fontsize=9.5,
+               handlelength=2.4, columnspacing=2.2)
+    fig.tight_layout(h_pad=0.6)
+    save(fig, out, "20_headline_lap")
+    plt.close(fig)
+
+
+@figure("headline_lines")
+def headline_lines(track: Track, out: Path) -> None:
+    """The track unrolled through three corners: distance along the lap across, lateral position up."""
+    ref = reference(0.0)
+    lap = flying_laps("nominal_limit", track, (SEED,))[SEED]
+    accent = README_COLOURS["nominal"]
+    chosen = (0, 1, 5)  # three of the corners where the policy leaves the most width unused
+    fig, axes = plt.subplots(len(chosen), 1, figsize=(12, 7.4), sharey=True)
+    for ax, k in zip(axes, chosen, strict=True):
+        a, b = WINDOWS[k]
+        start, end = a - CORNER_WINDOW, b + CORNER_WINDOW
+        s = np.arange(start, end, 0.5)
+        w_left, w_right = track.real.boundaries_many(s)
+        ey_pol = np.interp(s, np.maximum.accumulate(lap["s"]), lap["ey"])
+        ey_ref = np.interp(s, np.maximum.accumulate(ref["s"]), ref["ey"])
+        ax.fill_between(s, -w_right, w_left, color=TRACK_FILL, lw=0, zorder=0)
+        ax.plot(s, w_left, color=EDGE, lw=1.0, zorder=1)
+        ax.plot(s, -w_right, color=EDGE, lw=1.0, zorder=1)
+        ax.axvspan(a, b, color=GRID, alpha=0.9, lw=0, zorder=0.5)
+        ax.text(0.5 * (a + b), 1.0, "apex", transform=ax.get_xaxis_transform(), ha="center", va="bottom", fontsize=8,
+                color=INK_3)
+        ax.fill_between(s, ey_pol, ey_ref, color=accent, alpha=0.2, lw=0, zorder=2)
+        ax.plot(s, ey_ref, color=OPTIMUM, lw=1.4, ls=(0, (4, 2.5)), zorder=4)
+        ax.plot(s, ey_pol, color=accent, lw=2.4, zorder=3)
+        used_ref, used_pol = width_used(ref, start, end), width_used(lap, start, end)
+        ax.set_title(f"C{k + 1}", loc="left", fontsize=11, fontweight="semibold", pad=6)
+        ax.text(1.0, 1.02, f"width of track used:  optimum {used_ref:.1f} m  ·  policy {used_pol:.1f} m",
+                transform=ax.transAxes, ha="right", va="bottom", fontsize=9.5, color=INK_2)
+        ax.set_xlim(start, end)
+        ax.set_ylim(-7.2, 7.2)
+        ax.set_yticks([-5, 0, 5])
+        ax.grid(False)
+        ax.spines["left"].set_visible(False)
+    axes[1].set_ylabel("lateral position [m]   (+ left)")
+    axes[-1].set_xlabel("distance along the lap [m]")
+    handles = [Line2D([], [], color=OPTIMUM, ls=(0, (4, 2.5)), lw=1.4, label="minimum-time lap, optimal control"),
+               Line2D([], [], color=accent, lw=2.4, label=f"PPO policy, seed {SEED}"),
+               Rectangle((0, 0), 1, 1, color=accent, alpha=0.2, lw=0, label="between the two lines"),
+               Rectangle((0, 0), 1, 1, color=TRACK_FILL, ec=EDGE, lw=0.8, label="track, edge to edge")]
+    fig.legend(handles=handles, loc="lower center", ncol=4, fontsize=9.5, bbox_to_anchor=(0.5, -0.005),
+               handlelength=2.4, columnspacing=2.0)
+    fig.tight_layout(rect=(0, 0.05, 1, 1), h_pad=1.6)
+    save(fig, out, "21_headline_lines")
+    plt.close(fig)
+
+
+@figure("headline_robustness")
+def headline_robustness(track: Track, out: Path) -> None:
+    summary = balance_summary()
+    grid = np.array(summary["grid"])
+    policies = (("nominal_limit_cont", "Nominal: trained on the original car", "nominal"),
+                ("randomised_limit_w1", "Randomised: trained on many cars, not told which", "randomised"),
+                ("oracle_limit_w1", "Oracle: trained on many cars, told which", "oracle"))
+    fig, (left, right) = plt.subplots(1, 2, figsize=(13, 4.9), sharex=True)
+    lo, hi = RANGES["w1"]
+    for ax in (left, right):
+        ax.axvspan(lo - 0.006, hi + 0.006, color=GRID, alpha=0.65, lw=0, zorder=0)
+        ax.axvline(0.0, color=INK_3, lw=0.9, ls=(0, (2, 2)), zorder=1)
+    for tag, label, key in policies:
+        rows = [summary["policies"][tag][f"{b:+.2f}"] for b in grid]
+        colour = README_COLOURS[key]
+        done = np.array([r["completion"]["mean"] for r in rows]) * 100
+        # Randomised and Oracle both finish every lap over most of the range: the Oracle is drawn wider, beneath
+        wide = key == "oracle"
+        left.plot(grid, done, color=colour, lw=4.2 if wide else 1.8, marker="o", ms=9 if wide else 5.5, mec=SURFACE,
+                  mew=1.4, zorder=2 if wide else 3, label=label)
+        has = np.array([r["distance_from_limit"]["n"] > 0 for r in rows])
+        dist = np.array([100 * r["distance_from_limit"]["mean"] if h else np.nan for r, h in zip(rows, has, strict=True)])
+        band = np.array([[100 * v for v in r["distance_from_limit"]["interval"]] if h else [np.nan, np.nan]
+                         for r, h in zip(rows, has, strict=True)])
+        right.fill_between(grid, band[:, 0], band[:, 1], color=colour, alpha=0.1, lw=0, zorder=2)
+        right.plot(grid, dist, color=colour, lw=4.2 if wide else 1.8, marker="o", ms=9 if wide else 5.5, mec=SURFACE,
+                   mew=1.4, zorder=2 if wide else 3)
+    left.set_ylabel("laps completed [%]")
+    left.set_ylim(-4, 108)
+    right.set_ylabel("slower than the car's own\nminimum-time lap [%]")
+    right.set_ylim(2.6, 6.8)
+    for ax in (left, right):
+        ax.set_xlabel("balance index b")
+        ax.set_xticks([-0.21, -0.14, -0.07, 0.0, 0.03], ["−0.21", "−0.14", "−0.07", "0", "+0.03"])
+        ax.set_xlim(-0.255, 0.065)
+        ax.text(0.0, -0.17, "← understeer", transform=ax.transAxes, fontsize=8.5, color=INK_3, va="top")
+        ax.text(1.0, -0.17, "oversteer →", transform=ax.transAxes, fontsize=8.5, color=INK_3, va="top", ha="right")
+        ax.text(0.5 * (lo + hi), 1.01, "range of cars seen in training", transform=ax.get_xaxis_transform(),
+                ha="center", va="bottom", fontsize=8.5, color=INK_2)
+    left.text(0.004, 30, "the original car", rotation=90, fontsize=8.5, color=INK_3, va="bottom", ha="left")
+    left.set_title("Does it finish the lap?", pad=22)
+    right.set_title("How close to each car's limit?", pad=22)
+    fig.legend(loc="lower center", ncol=3, fontsize=9.5, bbox_to_anchor=(0.5, -0.015), handlelength=2.2,
+               columnspacing=2.0)
+    fig.tight_layout(rect=(0, 0.08, 1, 1), w_pad=3.0)
+    save(fig, out, "22_headline_robustness")
+    plt.close(fig)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--only", nargs="+", choices=sorted(FIGURES))

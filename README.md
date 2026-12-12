@@ -85,12 +85,13 @@ standing starts, and five independent training runs end up within two percentage
 metres of where optimal control brakes and follows the same speed profile on the straights.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/lap_profiles.png">
-  <img src="docs/figures/light/lap_profiles.png" alt="speed and time gap of the flying laps against the minimum-time lap">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/lap_vs_optimum.png">
+  <img src="docs/figures/light/lap_vs_optimum.png" alt="speed along the lap and time behind the minimum-time lap, for the policy and for optimal control">
 </picture>
 
-<sub>Speed along the lap and time lost against the minimum-time lap. The gap grows by small steps in every corner, not
-in one place.</sub>
+<sub>Speed along the lap (top) and time behind the minimum-time lap (bottom) for the five training seeds, seed 12
+highlighted. The speed profiles lie on top of each other; the gap grows by small steps in every corner, not in one
+place.</sub>
 
 **2. What is missing is the line, not the grip.** The policy takes nearly the optimal line through every corner, but
 a narrower one: it does not use the outside of the track at corner entry and exit, staying 2.5–4 m from the edge where
@@ -102,11 +103,13 @@ margin from the edges for the random noise it drives with during training. A rew
 it is completed did not widen the line consistently.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/corner_zooms.png">
-  <img src="docs/figures/light/corner_zooms.png" alt="racing lines of the policies and of the minimum-time lap in six corners">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/racing_lines.png">
+  <img src="docs/figures/light/racing_lines.png" alt="lateral position of the policy and of the minimum-time lap through three corners, on the track unrolled">
 </picture>
 
-<sub>Lines through six grip-limited corners: the policies (colours) against the minimum-time lap (black).</sub>
+<sub>The track unrolled through three corners: distance along the lap across, position between the two edges up. The
+minimum-time lap runs from edge to edge; the policy cuts the same shape a few metres narrower. The lines of all six
+grip-limited corners, for every policy, are in [docs/findings.md](docs/findings.md).</sub>
 
 **3. It drives with a safety margin on the rear.** Optimal control holds both axles at their peak slip through every
 fast corner. The policy pushes the front axle to and beyond its peak but keeps the rear below it: it drives with
@@ -117,7 +120,8 @@ moving 2 % of the lateral grip to the front axle is enough for it to lose every 
 every corner depends on how much grip each axle has.
 
 **5. Training on many cars fixes it at a small cost.** The Randomised policy, which never knows which car it drives,
-laps every car of its training range, including cars it never saw, within about 5 % of each car's own optimum.
+completes every lap on all but the most oversteering cars of its training range, including the cars held out of
+training, within about 5 % of each car's own optimum.
 On the original car it gives up a fraction of a second to about 1.7 s, more the wider the range of cars it learned.
 
 **6. Being told the car changes how it drives, not how fast.** The Oracle adapts like optimal control does: on an
@@ -127,12 +131,14 @@ memory. Knowing the car only pays off beyond the training range, on more overste
 completes most laps and the Randomised policy none.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/balance_heatmaps.png">
-  <img src="docs/figures/light/balance_heatmaps.png" alt="laps completed and distance from the limit over the balance index">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/figures/dark/robustness.png">
+  <img src="docs/figures/light/robustness.png" alt="laps completed and distance from each car's own limit over the balance index, for the three policies">
 </picture>
 
-<sub>Laps completed out of 50 and distance from each car's own optimum, for cars from understeering (left) to
-oversteering (right). Boxes mark the cars each policy trained on, diamonds the cars held out of training.</sub>
+<sub>Fifty laps per car (5 seeds × 10 starts) on cars from understeering (left) to oversteering (right); bands are 95 %
+intervals. The Nominal policy holds only near the car it trained on; the Randomised and Oracle policies finish every
+lap over most of their training range (shaded). Every policy and range is in the heatmaps of
+[docs/findings.md](docs/findings.md).</sub>
 
 **What this means for learned racing drivers.** A progress reward and enough parallel experience are enough to reach
 the limit of a car without demonstrations or a reference line. The remaining time is in the racing line, so that is
@@ -190,7 +196,8 @@ python scripts/video/export_lap.py --tag nominal_limit_cont
 cd scripts/video && npm install && node render_video.mjs --data /outputs/video/nominal_limit_cont_s12_b+0.00.json
 ```
 
-The scripts write to `outputs/`, which is not tracked. The video needs Node and ffmpeg.
+The scripts write to `outputs/`, which is not tracked. The video needs Node and ffmpeg. The figures are drawn in Inter:
+if it is not installed, `FIGURES_FONT_DIR` points at a folder of its font files.
 
 ## Repository structure
 
