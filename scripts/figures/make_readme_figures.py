@@ -6,7 +6,11 @@
 Renders the figures of ``README_FIGURES`` without their titles (the README captions them) once per theme, each theme
 in its own process (thesis_plots reads FIGURES_THEME at import), and copies the PNG files to
 docs/figures/light/<name>.png and docs/figures/dark/<name>.png. The README shows the one that matches the reader's
-GitHub theme with a <picture> element.
+GitHub theme with a <picture> element. The README itself shows the three headline figures (lap_vs_optimum,
+racing_lines, robustness); the others illustrate the pages of docs/.
+
+The figures are drawn in Inter. If it is not installed, point FIGURES_FONT_DIR at a folder of its .otf files, e.g.
+the one of TeX Live: FIGURES_FONT_DIR=/usr/local/texlive/2025/texmf-dist/fonts/opentype/public/inter.
 """
 
 from __future__ import annotations
@@ -20,6 +24,9 @@ from pathlib import Path
 
 # figure name in make_thesis_figures.py -> file name in docs/figures/<theme>/
 README_FIGURES = {
+    "headline_lap": "lap_vs_optimum",
+    "headline_lines": "racing_lines",
+    "headline_robustness": "robustness",
     "vehicle_model": "vehicle_model",
     "tyre_model": "tyre_model",
     "balance_handling": "balance_handling",

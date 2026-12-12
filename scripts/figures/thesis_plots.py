@@ -82,6 +82,11 @@ WINDOWS = ((821.0, 863.0), (1702.0, 1723.0), (2097.0, 2171.0), (2538.0, 2577.0),
 
 
 def apply_style() -> None:
+    # FIGURES_FONT_DIR: a folder of .otf/.ttf files to make known to matplotlib (Inter, if it is not installed)
+    if os.environ.get("FIGURES_FONT_DIR"):
+        from matplotlib import font_manager
+        for path in sorted(Path(os.environ["FIGURES_FONT_DIR"]).glob("*.[ot]tf")):
+            font_manager.fontManager.addfont(str(path))
     mpl.rcParams.update({
         "figure.facecolor": SURFACE, "axes.facecolor": SURFACE, "savefig.facecolor": SURFACE,
         "font.family": "sans-serif",
